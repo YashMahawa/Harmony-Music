@@ -64,7 +64,13 @@ class Home extends StatelessWidget {
       },
       child: CallbackShortcuts(
         bindings: {
-          LogicalKeySet(LogicalKeyboardKey.space): playerController.playPause
+          LogicalKeySet(LogicalKeyboardKey.space): playerController.playPause,
+          // Explicit transport shortcuts for desktop (prevents double-skip from
+          // MPRIS + in-app focus handlers when Alt+Arrow etc. are used).
+          LogicalKeySet(LogicalKeyboardKey.arrowRight): playerController.next,
+          LogicalKeySet(LogicalKeyboardKey.arrowLeft): playerController.prev,
+          LogicalKeySet(LogicalKeyboardKey.alt, LogicalKeyboardKey.arrowRight): playerController.next,
+          LogicalKeySet(LogicalKeyboardKey.alt, LogicalKeyboardKey.arrowLeft): playerController.prev,
         },
         child: Obx(
           () => Scaffold(

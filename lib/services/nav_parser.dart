@@ -141,20 +141,21 @@ const musicPlaylistShelfRenderer = [
   "musicPlaylistShelfRenderer",
 ];
 
-List<Map<String, dynamic>> parseMixedContent(List<dynamic> rows) {
+List<Map<String, dynamic>> parseMixedContent(List<dynamic>? rows) {
+  if (rows == null) return [];
   List<Map<String, dynamic>> items = [];
-  //inspect(rows);
 
   for (var row in rows) {
+    if (row == null) continue;
     dynamic title;
     dynamic contents = [];
-    if (description_shelf[0] == row.keys.first.toString()) {
-      var results = nav(row, description_shelf);
+    if (row.containsKey('musicDescriptionShelfRenderer')) {
+      var results = row['musicDescriptionShelfRenderer'];
       title = nav(results, ['header', 'runs', 0, 'text']);
       contents = nav(results, description);
     } else {
-      var results = row.values.first;
-      if (!results.containsKey('contents')) {
+      var results = row['musicCarouselShelfRenderer'] ?? row.values.first;
+      if (results == null || !results.containsKey('contents')) {
         continue;
       }
       title = nav(results, carousel_title + ['text']);
@@ -173,20 +174,28 @@ List<Map<String, dynamic>> parseMixedContent(List<dynamic> rows) {
             }
           } else if (pageType == "MUSIC_PAGE_TYPE_ALBUM") {
             content = parseAlbum(data, reqAlbumObj: false);
-          } else if (pageType == "MUSIC_PAGE_TYPE_ARTIST") {
+          } else if (pageType == "MUSIC_PAGE_TYPE_ARTIST" ||
+              pageType == "MUSIC_PAGE_TYPE_USER_CHANNEL") {
             content = parseRelatedArtist(data);
           } else if (pageType == "MUSIC_PAGE_TYPE_PLAYLIST") {
             content = parsePlaylist(data);
           }
         } else {
-          data = nav(result, [mrlir]);
-          content = parseSongFlat(data);
+          data = nav(result, [mrlir]) ??
+              nav(result, ['musicMultiRowListItemRenderer']);
+          if (data != null) {
+            content = parseSongFlat(data);
+          }
         }
 
-        contents.add(content);
+        if (content != null) {
+          contents.add(content);
+        }
       }
 
-      items.add({'title': title, 'contents': contents});
+      if (contents.isNotEmpty) {
+        items.add({'title': title ?? "", 'contents': contents});
+      }
     }
   }
   return items;
@@ -235,14 +244,18 @@ MediaItem parseSong(Map<dynamic, dynamic> result) {
   //inspect(result);
   var song = {
     'title': nav(result, title_text),
-    'videoId':
-        nav(result, navigation_video_id) ?? nav(result, navigation_browse_id),
+    'videoId': nav(result, navigation_video_id) ??
+        nav(result, ['onTap', 'watchEndpoint', 'videoId']) ??
+        nav(result, navigation_browse_id),
     'playlistId': nav(result, navigation_playlist_id,
         noneIfAbsent: true, funName: "parseSong"),
-    'thumbnails': nav(result, thumbnail_renderer),
+    'thumbnails': nav(result, thumbnail_renderer) ?? nav(result, thumbnails),
   };
 
-  song.addAll(parseSongRuns(result['subtitle']['runs']));
+  final subtitleRuns = nav(result, ['subtitle', 'runs']);
+  if (subtitleRuns != null) {
+    song.addAll(parseSongRuns(subtitleRuns));
+  }
   return MediaItemBuilder.fromJson(song);
 }
 
@@ -349,23 +362,27 @@ List<dynamic> parseSongArtistsRuns(List<dynamic> runs) {
   return artists;
 }
 
-MediaItem parseSongFlat(Map<String, dynamic> data) {
+MediaItem? parseSongFlat(Map<String, dynamic> data) {
   //print(data);
   List<Map<String, dynamic>> columns = [];
-  for (int i = 0; i < data['flexColumns'].length; i++) {
-    columns.add(getFlexColumnItem(data, i));
+  if (data.containsKey('flexColumns')) {
+    for (int i = 0; i < data['flexColumns'].length; i++) {
+      columns.add(getFlexColumnItem(data, i));
+    }
   }
 
   Map<String, dynamic> song = {
-    'title': nav(columns[0], text_run_text),
-    'videoId': nav(columns[0], text_run + navigation_video_id,
-            noneIfAbsent: true, funName: "parseSongFlat") ??
-        nav(columns[0], text_run + navigation_browse_id,
-            noneIfAbsent: true, funName: "parseSongFlat"),
-    'artists': parseSongArtists(data, 1),
+    'title': columns.isNotEmpty ? nav(columns[0], text_run_text) : nav(data, title_text),
+    'videoId': (columns.isNotEmpty ? nav(columns[0], text_run + navigation_video_id) : null) ??
+        nav(data, navigation_video_id) ??
+        nav(data, ['onTap', 'watchEndpoint', 'videoId']) ??
+        nav(data, ['playlistItemData', 'videoId']),
+    'artists': columns.length > 1 ? parseSongArtists(data, 1) : [],
     'thumbnails': nav(data, thumbnails),
-    //'isExplicit': nav(data, badge_label, noneIfAbsent: true) != null
   };
+  
+  if (song['title'] == null || song['videoId'] == null) return null;
+
 //checkpoint .contains
   if (columns.length > 2 && columns[2].isNotEmpty) {
     if (nav(columns[2], text_run).containsKey('navigationEndpoint')) {
@@ -706,17 +723,33 @@ List<dynamic> parseSearchResults(List<dynamic> results,
         return parseSearchResult(result['musicResponsiveListItemRenderer'],
             searchResultTypes, resultType, category);
       })
-      .whereType<dynamic>()
+      .where((e) => e != null)
       .toList();
 }
 
-dynamic parseSearchResult(Map<String, dynamic> data,
+dynamic parseSearchResult(Map<String, dynamic>? data,
     List<String> searchResultTypes, String? resultType, String? category) {
+  if (data == null) return null;
   if ((resultType != null && resultType.contains("playlist")) ||
-      category!.contains("playlists")) {
+      (category != null && category.toLowerCase().contains("playlists"))) {
     resultType = 'playlist';
   }
-  int defaultOffset = (resultType == null) ? 2 : 0;
+
+  // Try to get resultType from pageType if still null
+  if (resultType == null) {
+    final String? pageTypeVal = nav(data, [...navigation_browse, ...page_type]);
+    if (pageTypeVal != null) {
+      if (pageTypeVal == "MUSIC_PAGE_TYPE_ALBUM") {
+        resultType = "album";
+      } else if (pageTypeVal == "MUSIC_PAGE_TYPE_ARTIST" ||
+          pageTypeVal == "MUSIC_PAGE_TYPE_USER_CHANNEL") {
+        resultType = "artist";
+      } else if (pageTypeVal == "MUSIC_PAGE_TYPE_PLAYLIST") {
+        resultType = "playlist";
+      }
+    }
+  }
+
   Map<String, dynamic> searchResult = {'category': category};
   String? videoType = nav(data,
       [...play_button, 'playNavigationEndpoint', ...navigation_video_type]);
@@ -724,9 +757,19 @@ dynamic parseSearchResult(Map<String, dynamic> data,
     resultType = (videoType == 'MUSIC_VIDEO_TYPE_ATV') ? 'song' : 'video';
   }
 
-  resultType = ((resultType == null)
+  // If still null, try watchEndpoint for songs/videos
+  if (resultType == null) {
+    if (nav(data, navigation_video_id) != null) {
+      resultType = 'song';
+    }
+  }
+
+  resultType = (resultType == null)
       ? getSearchResultType(getItemText(data, 1), searchResultTypes)
-      : resultType)!;
+      : resultType;
+
+  if (resultType == null) return null;
+
   searchResult['resultType'] = resultType;
 
   if (resultType != 'artist') {
@@ -737,8 +780,7 @@ dynamic parseSearchResult(Map<String, dynamic> data,
     searchResult['artist'] = getItemText(data, 0);
     final list = data['flexColumns'][1]
         ['musicResponsiveListItemFlexColumnRenderer']['text']['runs'];
-    searchResult['subscribers'] = list.length < 2 ? "" : list[2];
-    ['text'];
+    searchResult['subscribers'] = list.length < 3 ? "" : list[2]['text'];
     //final x = parseMenuPlaylists(data, searchResult);
   } else if (resultType == 'album') {
     searchResult['type'] = getItemText(data, 1);

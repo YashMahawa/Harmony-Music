@@ -33,7 +33,7 @@ class MusicServices extends getx.GetxService {
     'context': {
       'client': {
         "clientName": "WEB_REMIX",
-        "clientVersion": "1.20230213.01.00",
+        "clientVersion": "1.20260213.01.00",
       },
       'user': {}
     }
@@ -142,7 +142,7 @@ class MusicServices extends getx.GetxService {
         nav(response.data, single_column_tab + ['sectionListRenderer']);
     //inspect(sectionList);
     //print(sectionList.containsKey('continuations'));
-    if (sectionList.containsKey('continuations')) {
+    if (sectionList != null && sectionList.containsKey('continuations')) {
       requestFunc(additionalParams) async {
         return (await _sendRequest("browse", data,
                 additionalParams: additionalParams))
@@ -670,9 +670,12 @@ class MusicServices extends getx.GetxService {
             ['artist', 'playlist', 'song', 'video', 'station'], type, category);
         if (filter == null) {
           for (var item in mixedItems) {
-            final itemType = item.runtimeType == MediaItem
-                ? (item.artist.split(",")[0]) + "s"
-                : "${item.runtimeType}s";
+            String itemType;
+            if (item.runtimeType == MediaItem) {
+              itemType = (item.extras['resultType'] ?? "Song") + "s";
+            } else {
+              itemType = "${item.runtimeType}s";
+            }
             if (searchResults.containsKey(itemType) &&
                 (searchResults[itemType]).length < 3) {
               (searchResults[itemType] as List).add(item);
@@ -681,7 +684,7 @@ class MusicServices extends getx.GetxService {
             }
           }
         } else {
-          category = nav(res, ['musicShelfRenderer', ...title_text]);
+          category = nav(res, ['musicShelfRenderer', ...title_text]) ?? "Results";
           searchResults[category] = parseSearchResults(
               res['musicShelfRenderer']['contents'],
               ['artist', 'playlist', 'song', 'video', 'station'],
@@ -689,6 +692,31 @@ class MusicServices extends getx.GetxService {
               category);
         }
         type = typeFilter?.substring(0, typeFilter.length - 1).toLowerCase();
+      } else if (res['musicCardShelfRenderer'] != null) {
+        final card = res['musicCardShelfRenderer'];
+        category = "Top Result";
+        final cardItems = [];
+        if (card['contents'] != null) {
+          cardItems.addAll(parseSearchResults(card['contents'],
+              ['artist', 'playlist', 'song', 'video', 'station'], type, category));
+        }
+        if (filter == null) {
+          for (var item in cardItems) {
+            String itemType;
+            if (item.runtimeType == MediaItem) {
+              itemType = (item.extras['resultType'] ?? "Song") + "s";
+            } else {
+              itemType = "${item.runtimeType}s";
+            }
+            if (!searchResults.containsKey(itemType)) {
+              searchResults[itemType] = [item];
+            } else {
+              (searchResults[itemType] as List).add(item);
+            }
+          }
+        } else {
+          searchResults[category] = cardItems;
+        }
       } else {
         continue;
       }

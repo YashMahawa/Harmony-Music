@@ -61,6 +61,11 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
   // var networkErrorPause = false;
   bool isSongLoading = true;
 
+  // Debounce to protect against duplicate "Next/Prev" signals from the system
+  // (common on Hyprland / i3 / GNOME with playerctl + DE media keys + Alt+Arrow etc.)
+  DateTime _lastSkipTime = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _skipDebounce = Duration(milliseconds: 180);
+
   // list of shuffled queue songs ids
   List<String> shuffledQueue = [];
 
@@ -398,6 +403,13 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
 
   @override
   Future<void> skipToNext() async {
+    final now = DateTime.now();
+    if (now.difference(_lastSkipTime) < _skipDebounce) {
+      printINFO("Skipping duplicate skipToNext (debounced)");
+      return;
+    }
+    _lastSkipTime = now;
+
     final index = _getNextSongIndex();
     if (index != currentIndex) {
       if (_player.position != Duration.zero) _player.seek(Duration.zero);
@@ -410,6 +422,13 @@ class MyAudioHandler extends BaseAudioHandler with GetxServiceMixin {
 
   @override
   Future<void> skipToPrevious() async {
+    final now = DateTime.now();
+    if (now.difference(_lastSkipTime) < _skipDebounce) {
+      printINFO("Skipping duplicate skipToPrevious (debounced)");
+      return;
+    }
+    _lastSkipTime = now;
+
     if (_player.position.inMilliseconds > 5000) {
       _player.seek(Duration.zero);
       return;
